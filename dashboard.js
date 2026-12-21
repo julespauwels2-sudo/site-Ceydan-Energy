@@ -66,17 +66,23 @@
     if (error) { msg.textContent = /rate|limit/i.test(error.message) ? "Trop de tentatives. Patientez une minute avant de réessayer." : "E-mail ou mot de passe incorrect. Pas encore de mot de passe, ou oublié ? Utilisez le lien juste en dessous."; return; }
     msg.textContent = "";
   });
-  // Première connexion ou mot de passe oublié : lien par e-mail, puis choix du mot de passe
+  // Première connexion ou mot de passe oublié : code à 6 chiffres par e-mail (plus de lien grillé par les antivirus)
+  const A = window.CedyanAcces;
+  if (A && A.lienMort) $("#login-msg").textContent = "Ce lien a expiré ou a déjà servi. Saisissez votre e-mail et demandez un code.";
+  if (A && A.aUnJeton) A.proposerJeton(sb, () => demarrer());
   $("#login-lien").addEventListener("click", async () => {
     const em = $("#login-email").value.trim(); const msg = $("#login-msg");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { msg.textContent = "Saisissez d'abord votre e-mail ci-dessus."; $("#login-email").focus(); return; }
     msg.textContent = "Envoi…";
-    try { localStorage.setItem("cedyan_definir_mdp", "1"); } catch (e) {}
-    // Aucun compte n'est créé depuis cette page, et la réponse est la même que l'adresse soit autorisée ou non :
-    // impossible de deviner qui a accès au dashboard.
-    const { error } = await sb.auth.signInWithOtp({ email: em.toLowerCase(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
-    if (error && /rate|limit|security purposes/i.test(error.message)) { msg.textContent = "Trop de tentatives. Patientez une minute avant de réessayer."; return; }
-    msg.textContent = "Si cette adresse a accès au dashboard, un lien de connexion vient d'y être envoyé. Après connexion, vous pourrez choisir votre mot de passe.";
+    // La réponse est la même que l'adresse soit autorisée ou non : impossible de deviner qui a accès.
+    try { await A.envoyer(em, "equipe", location.origin + location.pathname); } catch (e) { msg.textContent = "Envoi impossible pour le moment. Réessayez dans une minute."; return; }
+    msg.textContent = "Si cette adresse a accès au dashboard, un code à 6 chiffres vient d'y être envoyé. Tapez-le ici :";
+    $("#form-code").hidden = false; $("#login-code").focus();
+  });
+  $("#form-code").addEventListener("submit", async (e) => {
+    e.preventDefault(); const msg = $("#login-msg");
+    try { await A.verifierCode(sb, $("#login-email").value, $("#login-code").value); msg.textContent = ""; demarrer(); }
+    catch (er) { msg.textContent = er.message; }
   });
 
   /* ---------- Mot de passe ---------- */
@@ -134,6 +140,8 @@
     if (b.dataset.vue === "reglages") chargerReglages();
     if (b.dataset.vue === "devis") chargerCadreDevis();
   }));
+  // Lien direct vers un onglet depuis le QG : dashboard.html#pros, #devis…
+  { const h = location.hash.slice(1); const b = h && document.querySelector(`[data-vue="${CSS.escape(h)}"]`); if (b) setTimeout(() => b.click(), 0); }
 
   /* ---------- Devis (page devis.html affichée dans le tableau de bord) ---------- */
   let cadreDevisCharge = false;
@@ -169,9 +177,18 @@
      DEMANDES
      ========================================================= */
   async function chargerDemandes() {
-    const { data, error } = await sb.from("demandes").select("*").order("created_at", { ascending: false }).limit(800);
+    const [{ data, error }, { data: dv }, { data: ag }, { data: pr }] = await Promise.all([
+      sb.from("demandes").select("*").order("created_at", { ascending: false }).limit(800),
+      sb.from("devis").select("id,demande_id,statut,total_ttc,numero,created_at,lignes:devis_lignes(prix_unitaire,a_verifier)").not("demande_id", "is", null).order("created_at", { ascending: false }).limit(800),
+      sb.from("agenda").select("id,titre,jour,notes").eq("fait", false).like("notes", "%demande:%").limit(500),
+      sb.from("comptes_pro").select("id").eq("statut", "en_attente"),
+    ]);
     if (error) return toast("Erreur : " + error.message);
-    D.demandes = data || []; rendreDemandes();
+    D.demandes = data || [];
+    D.devisDe = {}; (dv || []).forEach((x) => { if (!D.devisDe[x.demande_id]) D.devisDe[x.demande_id] = x; });
+    D.rappelDe = {}; (ag || []).forEach((t) => { const id = (String(t.notes).match(/demande:([0-9a-f-]{36})/i) || [])[1]; if (id && (!D.rappelDe[id] || t.jour < D.rappelDe[id].jour)) D.rappelDe[id] = t; });
+    D.prosAttente = (pr || []).length;
+    rendreDemandes();
   }
   const ordrePrio = { haute: 0, moyenne: 1, basse: 2 };
   function rendreDemandes() {
@@ -181,8 +198,9 @@
     const debMois = new Date(); debMois.setDate(1); debMois.setHours(0, 0, 0, 0);
     const mois = l.filter((d) => new Date(d.created_at) >= debMois);
     const gagnes = mois.filter((d) => d.statut === "gagne").length;
-    $("#kpis-demandes").innerHTML = [["Nouvelles", nouv.length, "à traiter"], ["Au plus vite", urg.length, "nouvelles urgentes", "rouge"], ["Ce mois-ci", mois.length, "demandes reçues"], ["Gagnées ce mois", gagnes, mois.length ? Math.round((gagnes / mois.length) * 100) + " % de transformation" : "—", "vert"]]
+    $("#kpis-demandes").innerHTML = [["Ce mois-ci", mois.length, "demandes reçues"], ["Gagnées ce mois", gagnes, mois.length ? Math.round((gagnes / mois.length) * 100) + " % de transformation" : "—", "vert"]]
       .map(([t, n, s, c]) => `<div class="kpi ${c ? "kpi--" + c : ""}"><span>${t}</span><b>${n}</b><small>${s}</small></div>`).join("");
+    rendreCartes();
     $('[data-badge="demandes"]').textContent = nouv.length || "";
     const q = $("#f-recherche").value.toLowerCase(), st = $("#f-statut").value, ty = $("#f-type").value, tri = $("#f-tri").value;
     let f = l.filter((d) => (st === "actives" ? [...A_TRAITER, "en_cours"].includes(d.statut) : !st || d.statut === st) && (!ty || d.type === ty)
@@ -249,6 +267,167 @@
       if (error) return toast("Erreur : " + error.message);
       D.demandes = D.demandes.filter((x) => x.id !== d.id); rendreDemandes(); fermerPanneau(); toast("Demande supprimée");
     });
+  });
+
+  /* =========================================================
+     DEMANDES EN CARTES : « quoi faire » pour chaque personne
+     ========================================================= */
+  const TYPE_CARTE = {
+    devis: ["🧾", "Demande de devis", "devis"], questionnaire: ["📝", "Questionnaire", "quest"], contact: ["✉️", "Message", "contact"],
+    "pack-cyclone": ["🌀", "Pack cyclone", "cyclone"], "compte-pro": ["🏢", "Compte pro", "pro"],
+  };
+  const estTest = (d) => /^\s*TEST\b/i.test((d.contact || {}).nom || "") || /^\s*(TEST|DEMANDE DE TEST)\b/i.test(d.message || "");
+  const cleP = (d) => { const c = d.contact || {}; const t = String(c.telephone || "").replace(/\D/g, "").slice(-9); return t.length >= 9 ? "t" + t : c.email ? "e" + String(c.email).toLowerCase() : "i" + d.id; };
+  const resume = (d) => {
+    const r = d.reponses || {}, p = Array.isArray(d.panier) ? d.panier : [];
+    if (p.length) return p.slice(0, 3).map((x) => `${x.q} × ${String(x.nom || "").replace(/\s*\([^)]*\)\s*$/, "")}`).join(", ") + (p.length > 3 ? `, +${p.length - 3}` : "");
+    const bouts = [r.besoin, r.facture ? "facture " + r.facture : "", r.choix, r.typeClient && r.typeClient !== "Particulier" ? r.typeClient : ""].filter(Boolean);
+    const msg = (d.message || "").replace(/\s+/g, " ").trim();
+    return [bouts.join(" · "), msg ? "« " + (msg.length > 140 ? msg.slice(0, 140) + "…" : msg) + " »" : ""].filter(Boolean).join(" — ") || "Pas de détail : il faut l'appeler.";
+  };
+  const devisInfo = (d) => {
+    const x = D.devisDe && D.devisDe[d.id]; if (!x) return null;
+    const sansPrix = (x.lignes || []).filter((l) => l.prix_unitaire == null).length;
+    return { ...x, sansPrix, vide: !(x.lignes || []).length };
+  };
+  // La prochaine étape, en une phrase et un bouton
+  function prochaine(d) {
+    const c = d.contact || {}, dv = devisInfo(d), pose = d.installateur === "pose_enr";
+    if (dv && dv.statut === "brouillon") {
+      if (dv.vide) return { txt: "Le client n'a pas choisi de produit : appelle-le pour savoir ce qu'il veut, puis complète le devis.", btn: "📞 Appeler", act: "appel" };
+      if (dv.sansPrix) return { txt: `Devis préparé mais ${dv.sansPrix} ligne${dv.sansPrix > 1 ? "s" : ""} sans prix (c'est pour ça qu'il affiche 0 €). Mets le prix, puis envoie.`, btn: "💶 Mettre les prix", act: "devis" };
+      return { txt: `Devis prêt (${euro(dv.total_ttc)}). Relis-le et envoie-le au client.`, btn: "✅ Relire et envoyer", act: "devis" };
+    }
+    if (dv && dv.statut === "envoye") return { txt: `Devis ${dv.numero || ""} envoyé. Les relances partent toutes seules.`, btn: "Voir le devis", act: "devis", calme: true };
+    if (d.priorite === "haute") return { txt: pose ? "Veut une pose au plus vite (ENR Pose) : appelle aujourd'hui pour caler la visite." : "Veut avancer au plus vite : appelle aujourd'hui.", btn: "📞 Appeler", act: "appel" };
+    if (d.priorite === "moyenne") return (Array.isArray(d.panier) && d.panier.length) || d.type === "devis"
+      ? { txt: "Projet d'ici 3 mois : prépare-lui un devis.", btn: "🧾 Préparer le devis", act: "preparer" }
+      : { txt: "Projet d'ici 3 mois : appelle pour comprendre son besoin, ou envoie-lui les infos.", btn: "📞 Appeler", act: "appel" };
+    return c.email ? { txt: "Se renseigne seulement : envoie-lui les infos en 1 clic. La relance part toute seule 10 jours après.", btn: "✉️ Envoyer les infos", act: "infos" }
+      : { txt: "Se renseigne seulement : un petit appel ou un WhatsApp suffit.", btn: "📞 Appeler", act: "appel" };
+  }
+  let modeDem = "cartes";
+  $$("[data-mode-dem]").forEach((b) => b.addEventListener("click", () => {
+    modeDem = b.dataset.modeDem; $$("[data-mode-dem]").forEach((x) => x.classList.toggle("is-on", x === b));
+    $("#dem-cartes").hidden = modeDem !== "cartes"; $("#dem-tableau").hidden = modeDem === "cartes";
+  }));
+  function rendreCartes() {
+    const zone = $("#dem-cartes"); if (!zone) return;
+    const actives = D.demandes.filter((d) => d.type !== "compte-pro" && [...A_TRAITER, "en_cours", "devis_envoye"].includes(d.statut));
+    const tests = actives.filter(estTest).length;
+    // Une carte par personne : les demandes en double (même téléphone ou même e-mail) sont regroupées
+    const groupes = new Map();
+    actives.filter((d) => !estTest(d)).forEach((d) => { const k = cleP(d); if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(d); });
+    const cartes = [...groupes.values()].map((l) => {
+      l.sort((a, b) => (ordrePrio[a.priorite] ?? 3) - (ordrePrio[b.priorite] ?? 3) || new Date(b.created_at) - new Date(a.created_at));
+      const tete = l.find((d) => devisInfo(d)?.statut === "brouillon") || l[0];
+      return { d: tete, autres: l.filter((x) => x !== tete), enCours: l.every((x) => ["en_cours", "devis_envoye"].includes(x.statut)) };
+    });
+    const auj = new Date().toLocaleDateString("en-CA", { timeZone: "America/Guadeloupe" });
+    const aFaire = cartes.filter((c) => !c.enCours || (D.rappelDe[c.d.id] && D.rappelDe[c.d.id].jour <= auj && !/^relance-auto/.test(D.rappelDe[c.d.id].notes)));
+    const enCours = cartes.filter((c) => !aFaire.includes(c));
+    const voies = [
+      ["haute", "🔥 Au plus vite", "À appeler aujourd'hui."],
+      ["moyenne", "📅 D'ici 3 mois", "Préparer un devis ou caler une visite."],
+      ["basse", "💬 Se renseignent", "Quête secondaire : envoyer les infos, le reste est automatique."],
+    ];
+    const carte = (x) => {
+      const d = x.d, c = d.contact || {}, [ico, lib, cl] = TYPE_CARTE[d.type] || ["📄", d.type, "contact"], n = prochaine(d), rap = D.rappelDe[d.id];
+      const tel = c.telephone ? String(c.telephone).replace(/\s/g, "") : "";
+      return `<article class="dcarte dcarte--${d.priorite || "basse"}" data-id="${d.id}">
+        <div class="dcarte__haut"><span class="dtype dtype--${cl}">${ico} ${lib}</span>${d.installateur === "pose_enr" ? '<span class="dtype dtype--enr">🔧 Pose ENR</span>' : ""}<span class="dcarte__quand" title="${date(d.created_at)}">${depuis(d.created_at)}</span></div>
+        <h3>${esc(c.nom || c.entreprise || "Sans nom")}${c.commune ? ` <small>${esc(c.commune)}</small>` : ""}</h3>
+        <p class="dcarte__veut">${esc(resume(d))}</p>
+        ${x.autres.length ? `<p class="dcarte__doublon">+ ${x.autres.length} autre${x.autres.length > 1 ? "s" : ""} demande${x.autres.length > 1 ? "s" : ""} de cette personne (regroupées ici)</p>` : ""}
+        <div class="dcarte__faire"><b>À faire :</b> ${esc(n.txt)}${rap ? `<br><small>⏰ ${/^relance-auto/.test(rap.notes) ? "Relance automatique" : "Rappel"} prévu${/^relance-auto/.test(rap.notes) ? "e" : ""} le ${new Date(rap.jour + "T12:00:00").toLocaleDateString("fr-FR")}</small>` : ""}</div>
+        <div class="dcarte__actions">
+          ${n.act === "appel" && tel ? `<a class="b b--jaune" href="tel:${esc(tel)}" data-act="appel">${n.btn} ${esc(c.telephone)}</a>` : `<button class="b ${n.calme ? "" : "b--jaune"}" type="button" data-act="${n.act}">${n.btn}</button>`}
+          ${tel && n.act !== "appel" ? `<a class="b b--petit" href="tel:${esc(tel)}">📞</a>` : ""}${tel ? `<a class="b b--petit" href="https://wa.me/${telWa(c.telephone)}" target="_blank" rel="noopener" title="WhatsApp">WhatsApp</a>` : ""}
+          <details class="dplus"><summary class="b b--petit">Après l'appel…</summary><div>
+            <button class="b b--petit" type="button" data-act="preparer">🧾 Il veut un devis</button>
+            ${c.email ? '<button class="b b--petit" type="button" data-act="infos">✉️ Lui envoyer les infos</button>' : ""}
+            <button class="b b--petit" type="button" data-act="rappel" data-j="3">⏰ Rappeler dans 3 jours</button>
+            <button class="b b--petit" type="button" data-act="rappel" data-j="30">⏰ Dans 1 mois</button>
+            <button class="b b--petit" type="button" data-act="gagne">🎉 Vendu</button>
+            <button class="b b--petit b--danger" type="button" data-act="perdu">✖ Pas intéressé</button>
+          </div></details>
+          <button class="b b--petit" type="button" data-act="detail">Détails</button>
+        </div></article>`;
+    };
+    const bandeau = [
+      D.prosAttente ? `<button class="dbandeau" type="button" data-aller="pros">🏢 <b>${D.prosAttente} compte${D.prosAttente > 1 ? "s" : ""} pro</b> attend${D.prosAttente > 1 ? "ent" : ""} ta décision (Kbis à regarder) →</button>` : "",
+      tests ? `<p class="aide">${tests} demande${tests > 1 ? "s" : ""} de test masquée${tests > 1 ? "s" : ""}.</p>` : "",
+    ].join("");
+    const resumeJour = `<div class="dresume">${voies.map(([p, t]) => { const n = aFaire.filter((c) => (c.d.priorite || "basse") === p).length; return `<a href="#voie-${p}" class="dresume__case dresume__case--${p}"><b>${n}</b><span>${t}</span></a>`; }).join("")}<a href="#voie-encours" class="dresume__case"><b>${enCours.length}</b><span>⏳ En cours</span></a></div>`;
+    zone.innerHTML = bandeau + resumeJour + voies.map(([p, t, s]) => {
+      const l = aFaire.filter((c) => (c.d.priorite || "basse") === p).sort((a, b) => new Date(b.d.created_at) - new Date(a.d.created_at));
+      return `<section class="voie" id="voie-${p}"><h2>${t} <small>${s}</small></h2>${l.length ? `<div class="dcartes">${l.map(carte).join("")}</div>` : '<p class="vide">Rien ici, bravo 👍</p>'}</section>`;
+    }).join("") + `<section class="voie" id="voie-encours"><details><summary><h2 style="display:inline">⏳ En cours <small>${enCours.length} personne${enCours.length > 1 ? "s" : ""} déjà contactée${enCours.length > 1 ? "s" : ""}, on attend leur retour</small></h2></summary><div class="dcartes">${enCours.map(carte).join("")}</div></details></section>`;
+  }
+  // Lignes sans prix (souvent les kits, qui n'ont pas de prix public) : on reprend le dernier prix
+  // que Yann a mis pour ce même produit dans un autre devis. La ligne reste « à vérifier ».
+  async function reprendrePrix(devisId) {
+    try {
+      const { data: lignes } = await sb.from("devis_lignes").select("id,produit_id,quantite,prix_unitaire,remise_pct").eq("devis_id", devisId);
+      const vides = (lignes || []).filter((l) => l.prix_unitaire == null && l.produit_id);
+      if (!vides.length) return 0;
+      const { data: anciens } = await sb.from("devis_lignes").select("produit_id,prix_unitaire,devis:devis(numero,created_at)").in("produit_id", [...new Set(vides.map((l) => l.produit_id))]).not("prix_unitaire", "is", null).neq("devis_id", devisId).limit(500);
+      const dernier = {};
+      (anciens || []).forEach((a) => { const t = new Date(a.devis?.created_at || 0); if (!dernier[a.produit_id] || t > dernier[a.produit_id].t) dernier[a.produit_id] = { t, prix: +a.prix_unitaire, num: a.devis?.numero }; });
+      let n = 0;
+      for (const l of vides) {
+        const x = dernier[l.produit_id]; if (!x) continue;
+        const { error } = await sb.from("devis_lignes").update({ prix_unitaire: x.prix, a_verifier: true, raison: `Prix repris du devis ${x.num || "précédent"} du ${x.t.toLocaleDateString("fr-FR")} : à confirmer` }).eq("id", l.id);
+        if (!error) { l.prix_unitaire = x.prix; n++; }
+      }
+      if (n) {
+        const total = Math.round((lignes || []).reduce((s, l) => s + (Number(l.prix_unitaire) || 0) * (Number(l.quantite) || 0) * (1 - (Number(l.remise_pct) || 0) / 100), 0) * 100) / 100;
+        await sb.from("devis").update({ total_ttc: total, updated_at: new Date().toISOString() }).eq("id", devisId);
+      }
+      return n;
+    } catch (e) { return 0; }
+  }
+  async function majDemandes(ids, maj, msg) {
+    const { error } = await sb.from("demandes").update({ ...maj, traite_par: moi.email, updated_at: new Date().toISOString() }).in("id", ids);
+    if (error) return toast("Erreur : " + error.message);
+    toast(msg); await chargerDemandes();
+  }
+  $("#dem-cartes").addEventListener("click", async (e) => {
+    const al = e.target.closest("[data-aller]"); if (al) { $(`[data-vue="${al.dataset.aller}"]`).click(); return; }
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const art = b.closest("[data-id]"), d = D.demandes.find((x) => x.id === art.dataset.id); if (!d) return;
+    const groupe = D.demandes.filter((x) => x.type !== "compte-pro" && cleP(x) === cleP(d) && [...A_TRAITER, "en_cours", "devis_envoye"].includes(x.statut)).map((x) => x.id);
+    const act = b.dataset.act, c = d.contact || {}, nom = c.nom || c.telephone || "client";
+    if (act === "appel") { if (d.statut === "nouveau") sb.from("demandes").update({ statut: "en_cours", traite_par: moi.email, updated_at: new Date().toISOString() }).in("id", groupe).then(() => {}); return; }
+    if (act === "detail") { const tr = document.createElement("tr"); tr.dataset.id = d.id; $("#liste-demandes").appendChild(tr); tr.click(); tr.remove(); return; }
+    if (act === "devis") {
+      const dv = devisInfo(d); if (!dv) return;
+      if (dv.statut === "brouillon" && dv.sansPrix) { b.disabled = true; b.textContent = "Recherche des derniers prix…"; const n = await reprendrePrix(dv.id); if (n) toast(`${n} prix repris d'un ancien devis : vérifie-les avant d'envoyer`); }
+      ouvrirDevis(dv.id); chargerDemandes(); return;
+    }
+    if (act === "preparer") {
+      b.disabled = true; b.textContent = "Préparation du devis…";
+      const { data: r, error } = await sb.functions.invoke("devis", { body: { action: "generer", demande_id: d.id } });
+      if (error || !r?.devis_id) { toast("Devis non créé : " + (r?.ignore || r?.erreur || error?.message || "erreur")); b.disabled = false; return; }
+      badgeDevis(); ouvrirDevis(r.devis_id); chargerDemandes(); return;
+    }
+    if (act === "infos") {
+      if (!confirm(`Envoyer un e-mail d'infos à ${nom} (${c.email}) ?\nUne relance partira toute seule dans 10 jours s'il ne répond pas.`)) return;
+      b.disabled = true; b.textContent = "Envoi…";
+      const { data: r, error } = await sb.functions.invoke("suivi", { body: { action: "infos", demande_id: d.id } });
+      if (error || !r?.ok) { toast("Pas envoyé : " + (r?.erreur || error?.message || "erreur")); b.disabled = false; return; }
+      if (groupe.length > 1) await sb.from("demandes").update({ statut: "en_cours", updated_at: new Date().toISOString() }).in("id", groupe);
+      toast("Infos envoyées à " + nom + ". Relance auto prévue."); chargerDemandes(); return;
+    }
+    if (act === "rappel") {
+      const j = +b.dataset.j, jour = new Date(Date.now() + j * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Guadeloupe" });
+      await sb.from("agenda").update({ fait: true }).eq("fait", false).like("notes", `%demande:${d.id}%`);
+      const { error } = await sb.from("agenda").insert({ type: "tache", titre: `Rappeler ${nom}${c.telephone ? " (" + c.telephone + ")" : ""}`, jour, notes: `demande:${d.id}`, cree_par: moi.email });
+      if (error) return toast("Erreur : " + error.message);
+      return majDemandes(groupe, { statut: "en_cours" }, `Rappel noté le ${new Date(jour + "T12:00:00").toLocaleDateString("fr-FR")} (dans l'agenda du QG)`);
+    }
+    if (act === "gagne") return majDemandes(groupe, { statut: "gagne" }, "Bravo ! Demande classée « vendu » 🎉");
+    if (act === "perdu") { if (!confirm(`Classer ${nom} en « pas intéressé » ?`)) return; await sb.from("agenda").update({ fait: true }).eq("fait", false).like("notes", `%demande:${d.id}%`); return majDemandes(groupe, { statut: "perdu" }, "Demande classée"); }
   });
 
   /* =========================================================
@@ -724,6 +903,18 @@
   /* =========================================================
      TRAFIC
      ========================================================= */
+  // La base ne renvoie que 1 000 lignes par appel : on lit par paquets, sinon la période en cours
+  // (les visites les plus récentes) n'arrivait jamais et le trafic restait vide.
+  async function toutesLesVisites(deb, fin) {
+    const tout = [], PAQUET = 1000;
+    for (let i = 0; i < 60; i++) {
+      const { data, error } = await sb.from("visites").select("created_at, page, ref, source, session, mobile").gte("created_at", deb.toISOString()).lt("created_at", fin.toISOString()).order("created_at").range(i * PAQUET, i * PAQUET + PAQUET - 1);
+      if (error) { toast("Trafic : " + error.message); break; }
+      tout.push(...(data || []));
+      if (!data || data.length < PAQUET) break;
+    }
+    return { data: tout };
+  }
   async function chargerTrafic() {
     // Les dates sont comptées à l'heure de la Guadeloupe (UTC-4, sans heure d'été)
     const TZH = 4 * 3600e3, local = (d) => new Date(new Date(d).getTime() - TZH);
@@ -738,7 +929,7 @@
     else deb = new Date(fin.getTime() - +p * 864e5);
     const duree = fin - deb, debPrec = new Date(deb.getTime() - duree);
     const [{ data: v }, { data: d }] = await Promise.all([
-      sb.from("visites").select("created_at, page, ref, source, session, mobile").gte("created_at", debPrec.toISOString()).lt("created_at", fin.toISOString()).order("created_at").limit(50000),
+      toutesLesVisites(debPrec, fin),
       sb.from("demandes").select("created_at, utm, page").gte("created_at", debPrec.toISOString()).lt("created_at", fin.toISOString()),
     ]);
     const dans = (x) => new Date(x.created_at) >= deb;

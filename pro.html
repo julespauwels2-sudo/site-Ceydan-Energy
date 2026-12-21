@@ -70,7 +70,8 @@
     <div class="connexion-pro" id="connexion-pro">
       <h2 class="t-m" id="connexion">Déjà un compte pro ?</h2>
       <form id="form-connexion" class="form-co-pro" novalidate><label class="sr" for="co-email">Votre e-mail professionnel</label><input class="input" id="co-email" type="email" placeholder="Votre e-mail professionnel" autocomplete="username" required><label class="sr" for="co-mdp">Mot de passe</label><input class="input" id="co-mdp" type="password" placeholder="Mot de passe" autocomplete="current-password"><button class="btn" type="submit">Se connecter</button></form>
-      <p class="aide-co"><button class="lien-co" type="button" id="co-lien">Première connexion ou mot de passe oublié ? Recevoir un lien par e-mail</button></p>
+      <p class="aide-co"><button class="lien-co" type="button" id="co-lien">Première connexion ou mot de passe oublié ? Recevoir un code par e-mail</button></p>
+      <form id="form-code" class="form-co-pro" novalidate hidden><label class="sr" for="co-code">Code reçu par e-mail</label><input class="input" id="co-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Code à 6 chiffres reçu par e-mail" style="letter-spacing:.2em;font-weight:700"><button class="btn" type="submit">Valider le code</button></form>
       <div id="connexion-etat" class="verif" role="status" aria-live="polite"></div>
     </div>
     <ol class="etapes-pro etapes-pro--clair">
@@ -201,7 +202,9 @@
 <script src="icones.js?v=521c4090"></script>
 <script src="data.js?v=07f0e3e3"></script>
 <script src="partenaires.js?v=3096e677"></script>
-<script src="app.js?v=06b6c285"></script>
+<script src="acces.js?v=52d60f84"></script>
+<script src="noel.js?v=157b203e" defer></script>
+<script src="app.js?v=de378cd2"></script>
 <script src="anim.js?v=1367104b"></script>
 </body>
 </html>
