@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Dashboard | Cedyan Energy</title>
 <link rel="icon" href="favicon.png" type="image/png">
-<link rel="stylesheet" href="dash.css?v=456c4b8b">
+<link rel="stylesheet" href="dash.css?v=db663fd6">
 </head>
 <body>
 
@@ -23,7 +23,12 @@
       <input id="login-mdp" type="password" autocomplete="current-password" placeholder="Mot de passe">
       <button class="b b--jaune" type="submit">Se connecter</button>
     </form>
-    <button class="lien-gris" type="button" id="login-lien">Première connexion ou mot de passe oublié ? Recevoir un lien par e-mail</button>
+    <button class="lien-gris" type="button" id="login-lien">Première connexion ou mot de passe oublié ? Recevoir un code par e-mail</button>
+    <form id="form-code" novalidate hidden>
+      <label class="sr" for="login-code">Code reçu par e-mail</label>
+      <input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Code à 6 chiffres" style="letter-spacing:.2em;font-weight:700">
+      <button class="b b--jaune" type="submit">Valider le code</button>
+    </form>
     <p class="msg" id="login-msg" role="status" aria-live="polite"></p>
   </div>
 </section>
@@ -58,8 +63,10 @@
   <main class="main">
     <!-- DEMANDES -->
     <section class="vue is-on" data-vue-p="demandes">
-      <header class="vue__tete"><h1>Demandes</h1><button class="b" type="button" data-rafraichir>Actualiser</button></header>
+      <header class="vue__tete"><div><h1>Demandes</h1><p class="aide" style="margin:4px 0 0">Une carte = une personne. Le bouton jaune dit quoi faire. Une fois fait, la carte passe dans « En cours ».</p></div><div class="vue__actions"><div class="onglets" role="group" aria-label="Affichage"><button type="button" class="is-on" data-mode-dem="cartes">À faire</button><button type="button" data-mode-dem="tableau">Tout (tableau)</button></div><button class="b" type="button" data-rafraichir>Actualiser</button></div></header>
       <div class="kpis" id="kpis-demandes"></div>
+      <div id="dem-cartes"></div>
+      <div id="dem-tableau" hidden>
       <div class="filtres">
         <input type="search" id="f-recherche" placeholder="Nom, téléphone, commune…">
         <select id="f-statut"><option value="actives">À traiter et en cours</option><option value="">Tous les statuts</option><option value="nouveau">Nouveau</option><option value="a_valider">Devis à valider</option><option value="attente_kbis">Attente Kbis</option><option value="en_cours">En cours</option><option value="devis_envoye">Devis envoyé</option><option value="gagne">Gagné</option><option value="perdu">Perdu</option><option value="expire">Expiré</option></select>
@@ -67,6 +74,7 @@
         <select id="f-tri"><option value="priorite">Tri : pour quand</option><option value="date">Tri : plus récentes</option><option value="score">Tri : score</option></select>
       </div>
       <div class="tableau"><table><thead><tr><th>Pour quand</th><th>Reçue</th><th>Contact</th><th>Type</th><th>Commune</th><th>Score</th><th>Statut</th></tr></thead><tbody id="liste-demandes"></tbody></table></div>
+      </div>
     </section>
 
     <!-- COMPTES PRO -->
@@ -182,6 +190,7 @@
     <div class="dlg-actions"><button type="button" class="b" id="mdp-annuler">Plus tard</button><button type="submit" class="b b--vert" id="mdp-ok">Enregistrer</button></div>
   </form>
 </dialog>
-<script src="dashboard.js?v=312b3c15"></script>
+<script src="acces.js?v=52d60f84"></script>
+<script src="dashboard.js?v=fae55b66"></script>
 </body>
 </html>

@@ -684,17 +684,27 @@
         dire("is-ok", "Connexion réussie, chargement de vos tarifs…"); setTimeout(() => location.reload(), 500);
       } catch (er) { dire("is-ko", /rate|limit/i.test((er && er.message) || "") ? "Trop de tentatives. Patientez une minute avant de réessayer." : "E-mail ou mot de passe incorrect. Première connexion ou mot de passe oublié ? Recevez un lien par e-mail juste en dessous."); }
     });
-    const lien = $("#co-lien");
+    const lien = $("#co-lien"), fCode = $("#form-code"), A = window.CedyanAcces;
+    if (A && A.lienMort) dire("is-ko", "Ce lien de connexion a expiré ou a déjà servi. Saisissez votre e-mail et cliquez sur « Recevoir un code par e-mail ».");
+    // Bouton « Me connecter » reçu par e-mail (?acces=…) : utilisé seulement au clic
+    if (A && A.aUnJeton) clientSb().then((sb) => A.proposerJeton(sb, () => { dire("is-ok", "Connexion réussie, chargement de vos tarifs…"); setTimeout(() => location.reload(), 400); }));
     if (lien) lien.addEventListener("click", async () => {
       const em = $("#co-email", fCo).value.trim();
       if (!emailOk(em)) { dire("is-ko", "Saisissez d'abord votre e-mail ci-dessus."); $("#co-email", fCo).focus(); return; }
+      lien.disabled = true;
       try {
-        const sb = await clientSb();
-        const { error } = await sb.auth.signInWithOtp({ email: em, options: { emailRedirectTo: location.origin + "/pro.html" } });
-        if (error) throw error;
-        try { localStorage.setItem("cedyan_definir_mdp", "1"); } catch (x) {}
-        dire("is-ok", "C'est envoyé. Ouvrez l'e-mail reçu sur " + em + " et cliquez sur le lien : vous pourrez ensuite choisir votre mot de passe.");
-      } catch (er) { dire("is-ko", "Envoi impossible pour le moment. Réessayez dans quelques minutes."); }
+        await A.envoyer(em, "pro", location.origin + "/pro.html");
+        dire("is-ok", "Si cette adresse a un compte pro validé, un code à 6 chiffres vient d'y être envoyé (pensez aux spams). Tapez-le juste ici :");
+        fCode.hidden = false; $("#co-code").focus();
+      } catch (er) { dire("is-ko", "Envoi impossible pour le moment. Réessayez dans une minute ou appelez-nous au " + C.telephone + "."); }
+      setTimeout(() => (lien.disabled = false), 45000);
+    });
+    if (fCode) fCode.addEventListener("submit", async (e) => {
+      e.preventDefault(); const btn = $("button", fCode); btn.disabled = true;
+      try {
+        await A.verifierCode(await clientSb(), $("#co-email", fCo).value, $("#co-code").value);
+        dire("is-ok", "Connexion réussie, chargement de vos tarifs…"); setTimeout(() => location.reload(), 400);
+      } catch (er) { dire("is-ko", er.message); btn.disabled = false; }
     });
   }
   /* ---------- Choisir ou changer son mot de passe (espace pro) ---------- */
