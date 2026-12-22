@@ -303,7 +303,7 @@
     if (d.priorite === "moyenne") return (Array.isArray(d.panier) && d.panier.length) || d.type === "devis"
       ? { txt: "Projet d'ici 3 mois : prépare-lui un devis.", btn: "🧾 Préparer le devis", act: "preparer" }
       : { txt: "Projet d'ici 3 mois : appelle pour comprendre son besoin, ou envoie-lui les infos.", btn: "📞 Appeler", act: "appel" };
-    return c.email ? { txt: "Se renseigne seulement : envoie-lui les infos en 1 clic. La relance part toute seule 10 jours après.", btn: "✉️ Envoyer les infos", act: "infos" }
+    return c.email ? { txt: "Se renseigne seulement : envoie-lui les infos en 1 clic. Dans 10 jours, une relance te sera proposée dans le QG, à valider.", btn: "✉️ Envoyer les infos", act: "infos" }
       : { txt: "Se renseigne seulement : un petit appel ou un WhatsApp suffit.", btn: "📞 Appeler", act: "appel" };
   }
   let modeDem = "cartes";
@@ -412,7 +412,7 @@
       badgeDevis(); ouvrirDevis(r.devis_id); chargerDemandes(); return;
     }
     if (act === "infos") {
-      if (!confirm(`Envoyer un e-mail d'infos à ${nom} (${c.email}) ?\nUne relance partira toute seule dans 10 jours s'il ne répond pas.`)) return;
+      if (!confirm(`Envoyer un e-mail d'infos à ${nom} (${c.email}) ?\nDans 10 jours, le QG te proposera une relance : elle ne partira que si tu la valides.`)) return;
       b.disabled = true; b.textContent = "Envoi…";
       const { data: r, error } = await sb.functions.invoke("suivi", { body: { action: "infos", demande_id: d.id } });
       if (error || !r?.ok) { toast("Pas envoyé : " + (r?.erreur || error?.message || "erreur")); b.disabled = false; return; }
