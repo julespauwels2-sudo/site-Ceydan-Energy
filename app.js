@@ -68,7 +68,7 @@
       const { data: equipe } = await sbClient.from("staff").select("email").eq("email", monEmail).limit(1);
       if (equipe && equipe.length) {
         window.cedyanCompte = { statut: "equipe", email: monEmail };
-        const { data: tar } = await sbClient.from("tarifs").select("produit_id, prix");
+        const tar = await tarifsPro(sbClient);
         store.set("cedyan_pro", { nom: "Équipe Cedyan (aperçu)", email: monEmail, tarifs: Object.fromEntries((tar || []).map((x) => [x.produit_id, +x.prix])), date: Date.now() });
         return;
       }
@@ -76,10 +76,17 @@
       const c = (comptes || [])[0] || null;
       window.cedyanCompte = c ? { ...c, email: monEmail } : { statut: "aucun", email: monEmail };
       if (c && c.statut === "valide") {
-        const { data: tar } = await sbClient.from("tarifs").select("produit_id, prix");
+        const tar = await tarifsPro(sbClient);
         store.set("cedyan_pro", { nom: c.entreprise || session.user.email, email: session.user.email, tarifs: Object.fromEntries((tar || []).map((x) => [x.produit_id, +x.prix])), date: Date.now() });
       } else store.set("cedyan_pro", null);
     } catch (e) {}
+  }
+  // Prix pro seulement : le prix public ne sort jamais vers le site (il sert aux devis validés par Yann)
+  async function tarifsPro(sb) {
+    const r = await sb.rpc("tarifs_pro");
+    if (!r.error) return r.data || [];
+    const { data } = await sb.from("tarifs").select("produit_id, prix"); // ancienne méthode, le temps de la mise à jour de la base
+    return data || [];
   }
   /* ---------- Toast ---------- */
   let toastT;
