@@ -66,7 +66,7 @@
     if (error) { msg.textContent = /rate|limit/i.test(error.message) ? "Trop de tentatives. Patientez une minute avant de réessayer." : "E-mail ou mot de passe incorrect. Pas encore de mot de passe, ou oublié ? Utilisez le lien juste en dessous."; return; }
     msg.textContent = "";
   });
-  // Première connexion ou mot de passe oublié : code à 6 chiffres par e-mail (plus de lien grillé par les antivirus)
+  // Première connexion ou mot de passe oublié : code par e-mail (plus de lien grillé par les antivirus)
   const A = window.CedyanAcces;
   if (A && A.lienMort) $("#login-msg").textContent = "Ce lien a expiré ou a déjà servi. Saisissez votre e-mail et demandez un code.";
   if (A && A.aUnJeton) A.proposerJeton(sb, () => demarrer());
@@ -76,7 +76,7 @@
     msg.textContent = "Envoi…";
     // La réponse est la même que l'adresse soit autorisée ou non : impossible de deviner qui a accès.
     try { await A.envoyer(em, "equipe", location.origin + location.pathname); } catch (e) { msg.textContent = "Envoi impossible pour le moment. Réessayez dans une minute."; return; }
-    msg.textContent = "Si cette adresse a accès au dashboard, un code à 6 chiffres vient d'y être envoyé. Tapez-le ici :";
+    msg.textContent = "Si cette adresse a accès au dashboard, un code vient d'y être envoyé. Tapez-le ici :";
     $("#form-code").hidden = false; $("#login-code").focus();
   });
   $("#form-code").addEventListener("submit", async (e) => {
@@ -129,7 +129,7 @@
     try { if (localStorage.getItem("cedyan_definir_mdp") === "1" || VIA_LIEN) { localStorage.removeItem("cedyan_definir_mdp"); ouvrirMdp(); } } catch (e) {}
     setInterval(() => { if (!document.hidden) { chargerDemandes(); badgeDevis(); } }, 60000);
   }
-  sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN" && !moi) demarrer(); });
+  sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN" && !moi) setTimeout(demarrer, 0); });
 
   /* ---------- Navigation ---------- */
   $$("[data-vue]").forEach((b) => b.addEventListener("click", () => {

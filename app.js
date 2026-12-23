@@ -701,7 +701,7 @@
       lien.disabled = true;
       try {
         await A.envoyer(em, "pro", location.origin + "/pro.html");
-        dire("is-ok", "Si cette adresse a un compte pro validé, un code à 6 chiffres vient d'y être envoyé (pensez aux spams). Tapez-le juste ici :");
+        dire("is-ok", "Si cette adresse a un compte pro validé, un code vient d'y être envoyé (pensez aux spams). Tapez-le juste ici :");
         fCode.hidden = false; $("#co-code").focus();
       } catch (er) { dire("is-ko", "Envoi impossible pour le moment. Réessayez dans une minute ou appelez-nous au " + C.telephone + "."); }
       setTimeout(() => (lien.disabled = false), 45000);
